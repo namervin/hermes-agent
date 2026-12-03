@@ -332,7 +332,7 @@ DEFAULT_CONTEXT_LENGTHS = {
     "qwen3.8-max": 1_000_000, "qwen3.8-flash": 1_000_000, "qwen3.6-plus": 1048576, "qwen3.7-plus": 1048576,
     "qwen3-coder-plus": 1000000, "qwen3-coder": 262144, "qwen3-max": 262144, "qwen": 131072,
     # MiniMax — M3 is 1M; M2.x is 204,800. https://platform.minimax.io/docs/api-reference/text-chat-openai
-    "minimax-m3": 1000000, "minimax": 204800,
+    "minimax-m4": 1000000, "minimax-m3": 1000000, "minimax-m3.1-flash": 1000000, "minimax": 204800,
     # GLM — 5.3 / -flash / -flashx 1,048,576: Zhipu documents "1M" and the Nous, OpenRouter and NanoGPT
     # (?detailed=true) catalogs all list exactly 1,048,576 (2026-11-18; the old 1,310,720 overstated, #154406);
     # 5.2 1,048,576; 5 / 5.1 / 4.7 / 4.6 204,800; *-turbo / 4.7-flash 202,752 (the catch-all).
@@ -1496,8 +1496,9 @@ def _model_name_suggests_kimi(model: str) -> bool:
 
 
 def _model_name_suggests_minimax_m3(model: str) -> bool:
-    """MiniMax M3 on any surface — models.dev underreport guard and agent_runtime_helpers cache-control gating."""
-    return "minimax-m3" in model.lower()
+    """MiniMax M3/M4 on any surface — models.dev underreport guard and agent_runtime_helpers cache-control gating."""
+    lower = model.lower()
+    return "minimax-m3" in lower or "minimax-m4" in lower
 
 
 # Catalog keys added AFTER the model was reachable via a shorter catch-all (or the

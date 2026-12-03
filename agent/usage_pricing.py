@@ -266,6 +266,12 @@ _SNAPSHOTS: tuple[tuple[str, Optional[str], str, dict], ...] = (
         "amazon.nova-pro": ("0.80", "3.20"), "amazon.nova-lite": ("0.06", "0.24"), "amazon.nova-micro": ("0.035", "0.14"),
     }),
     ("minimax", None, "minimax-pricing-2026-04", {"minimax-m2.7": ("0.30", "1.20")}),
+    # MiniMax-M3.1-Flash (GA; replaces the retired MiniMax-M3.1-Flash-Preview). Flat pricing,
+    # no long-context tier. https://platform.minimax.io/docs/pricing/overview
+    ("minimax", None, "minimax-pricing-2026-10", {"minimax-m3.1-flash": ("0.15", "0.60", "0.015")}),
+    # MiniMax-M4 (2026-12-03 release): $0.80 in / $3.10 out / $0.05 cached per 1M.
+    # https://platform.minimax.io/docs/pricing/overview
+    ("minimax", None, "minimax-pricing-2026-12", {"minimax-m4": ("0.80", "3.10", "0.05")}),
     ("minimax-cn", None, "minimax-pricing-2026-04", {"minimax-m2.7": ("0.30", "1.20")}),
     # Fireworks AI serverless (Standard tier) publishes a per-model cached_input
     # rate (→ cache_read) but no separate cache_write rate. Fast/turbo tiers are
@@ -291,6 +297,19 @@ for _provider, _url, _version, _rows in _SNAPSHOTS:
         for _model in ((_models,) if isinstance(_models, str) else _models):
             _OFFICIAL_DOCS_PRICING[(_provider, _model)] = _entry
 del _SNAPSHOTS, _provider, _url, _version, _rows, _models, _rates, _entry, _model
+
+# MiniMax-M3: tiered list price - base rates up to 512K input tokens, doubled above.
+# https://platform.minimax.io/docs/pricing/overview
+_OFFICIAL_DOCS_PRICING[("minimax", "minimax-m3")] = _snap(
+    "0.30", "1.20", "0.06",
+    version="minimax-pricing-2026-10",
+    url="https://platform.minimax.io/docs/pricing/overview",
+    tier_threshold_tokens=512_000,
+    input_cost_per_million_above=Decimal("0.60"),
+    output_cost_per_million_above=Decimal("2.40"),
+    cache_read_cost_per_million_above=Decimal("0.12"),
+)
+_OFFICIAL_DOCS_PRICING[("minimax", "minimax-m3.1-flash-preview")] = _OFFICIAL_DOCS_PRICING[("minimax", "minimax-m3.1-flash")]
 
 # GPT-6 Astra uses whole-request pricing above the 272K prompt tier.  Keep this
 # account-gated model out of generic static catalogs, but retain published billing
@@ -440,6 +459,7 @@ def _first_nonzero(obj: Any, *paths: tuple[str, ...]) -> int:
 # api.openai.com). Google and Fireworks are matched by name OR host below.
 _SNAPSHOT_PROVIDER_ALIASES = {
     "anthropic": "anthropic", "openai": "openai", "openai-api": "openai", "minimax": "minimax", "minimax-cn": "minimax-cn",
+    "minimax-oauth": "minimax",
 }
 # AI Studio and Vertex host the same Gemini models (the Vertex "google/" vendor
 # prefix is stripped with the rest of the path).
@@ -747,7 +767,7 @@ def normalize_usage(
     # +128 floor and cache_creation is always 0, so cache_read is not a reliable
     # hit signal; the input_tokens drop between consecutive calls is.
     # Docs: https://platform.minimax.io/docs/api-reference/text-prompt-caching
-    if provider_name in {"minimax", "minimax-cn"} and mode == "anthropic_messages":
+    if provider_name in {"minimax", "minimax-cn", "minimax-oauth"} and mode == "anthropic_messages":
         logger.debug(
             "cache_observability provider=%s mode=%s input_tokens=%s "
             "output_tokens=%s cache_read_tokens=%s cache_write_tokens=%s "

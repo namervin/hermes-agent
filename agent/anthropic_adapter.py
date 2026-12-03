@@ -21,8 +21,8 @@ from agent.anthropic_credentials import _is_oauth_token, anthropic_route_is_oaut
 from agent.anthropic_endpoints import (
     _base_url_needs_context_1m_beta, _is_azure_anthropic_endpoint, _is_kimi_coding_endpoint,
     _is_minimax_anthropic_endpoint, _is_nous_portal_endpoint, _is_opencode_endpoint,
-    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _normalize_base_url_text,
-    _requires_bearer_auth,
+    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _model_name_is_minimax_adaptive,
+    _normalize_base_url_text, _requires_bearer_auth,
 )
 from agent.anthropic_message_convert import (
     convert_messages_to_anthropic, convert_tools_to_anthropic, normalize_model_name,
@@ -175,7 +175,7 @@ def _supports_adaptive_thinking(model: str) -> bool:
     """True for Claude models using adaptive thinking (4.6+): unknown Claude models default to
     adaptive, the explicit legacy list stays manual, and non-Claude models return False — except
     Kimi/Moonshot, whose Anthropic-compatible endpoints implement the adaptive contract."""
-    return _model_name_is_kimi_family(model) or (
+    return _model_name_is_kimi_family(model) or _model_name_is_minimax_adaptive(model) or (
         _is_claude_model(model) and not _model_matches(model, _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS)
     )
 
@@ -694,7 +694,17 @@ def _thinking_kwargs(reasoning_config: dict[str, Any], model: str, effective_max
         # omission: a silently-ignored disable beats a dead turn.
         if _model_matches(model, _BETWEEN_TOOLS_OFF_CLAUDE_SUBSTRINGS):
             return {"thinking": {"type": "between_tools"}}
-        return {"thinking": {"type": "disabled"}} if _accepts_thinking_disable(model) else {}
+        if _accepts_thinking_disable(model):
+            return {"thinking": {"type": "disabled"}}
+        # MiniMax M3.1 can neither be disabled nor left unconfigured: the endpoint
+        # rejects ``thinking.type=disabled`` with HTTP 400 and, given no thinking
+        # block at all, applies its own default -- which is ``max``, the most
+        # expensive level. Its documented levels start at ``low``, so "off" lands
+        # there: the cheapest thinking the model actually honours.
+        if _model_name_is_minimax_adaptive(model):
+            return {"thinking": {"type": "adaptive", "display": "summarized"},
+                    "output_config": {"effort": "low"}}
+        return {}
     if _is_pre_thinking_haiku(model):
         return {}
     effort = str(reasoning_config.get("effort", "medium")).lower()
