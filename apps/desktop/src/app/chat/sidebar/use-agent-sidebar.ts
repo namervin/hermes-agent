@@ -13,6 +13,7 @@ import {
   $pinnedSessionIds,
   $sessionsLimit,
   $sidebarOrdering,
+  $sidebarProfileFilter,
   $sidebarShowArchived,
   $sidebarStatusFilter
 } from '@/store/layout'
@@ -50,7 +51,11 @@ import { $archivedSessions, $archivedSessionsLoading, loadArchivedSessions } fro
 
 import { fullWindowConnections, messagingPageOwners } from './portal/agent-paging'
 import { isDelegatedSubagent } from './portal/portal-branch-groups'
-import { filterPortalSessions, hasPortalSessionFilter } from './portal/portal-session-filter'
+import {
+  filterPortalSessions,
+  filterPortalSessionsByProfile,
+  hasPortalSessionFilter
+} from './portal/portal-session-filter'
 import { openProvisionalChat, useProvisionalChats } from './provisional-chats'
 import { sessionOwnerKey, sessionRowKey, useAmbientOwnerConnectionId } from './simplified-session-identity'
 import { ambiguousSessionIds, onePinnedRowPerChat, simplifiedPins } from './simplified-session-model'
@@ -100,10 +105,11 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
   const messagingProfile = sidebarProfileForScope(useStore($sessionListProfileScope))
   const ordering = useStore($sidebarOrdering)
   const statusFilter = useStore($sidebarStatusFilter)
+  const profileFilter = useStore($sidebarProfileFilter)
   const showArchived = useStore($sidebarShowArchived)
   const archivedSessions = useStore($archivedSessions)
   const dotStates = useStore($sessionDotStateById)
-  const filtering = hasPortalSessionFilter(statusFilter, showArchived)
+  const filtering = hasPortalSessionFilter(statusFilter, showArchived, profileFilter)
   // Unsent new chats are never in `$sessions`; they ride one provisional row each
   // until a send turns the same identity into a listed chat (HADESK-587).
   const provisionalChats = useProvisionalChats()
@@ -113,6 +119,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
       void loadArchivedSessions()
     }
   }, [showArchived])
+
   const pageableMessaging = useMemo(
     () =>
       MESSAGING_SESSION_SOURCE_IDS.filter(platform => {
@@ -237,6 +244,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
 
   const search = useSimplifiedSessionSearch(trimmedQuery)
   const restingPool = showArchived ? archivedCandidates : all
+
   const searchRows = useMemo(
     () =>
       isSearching
@@ -280,7 +288,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
         !removed.has(sessionRowKey(row))
     )
 
-    const filtered = filterPortalSessions(visible, statusFilter, dotStates)
+    const filtered = filterPortalSessionsByProfile(filterPortalSessions(visible, statusFilter, dotStates), profileFilter)
     // Provisional rows belong to the resting, unfiltered list: a status filter
     // (running, unread, …) has nothing to say about a chat that has never run,
     // and the archived view is history the draft is not part of yet. In a search
@@ -293,7 +301,7 @@ export function useAgentSidebar(props: ComponentProps<typeof ChatSidebar>) {
           : provisionalChats
 
     return provisional.length ? [...provisional, ...filtered] : filtered
-  }, [dotStates, filtering, isSearching, matches, provisionalChats, removed, searchRows, showArchived, statusFilter])
+  }, [dotStates, filtering, isSearching, matches, profileFilter, provisionalChats, removed, searchRows, showArchived, statusFilter])
   useIaSearchMetrics(trimmedQuery, search.pending, search.failed, rows.length)
   const agents = useSimplifiedAgents(rows)
 
