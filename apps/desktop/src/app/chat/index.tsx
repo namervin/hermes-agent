@@ -72,7 +72,12 @@ import { useConversationFileDrop } from './hooks/use-conversation-file-drop'
 import { shouldShowIntro } from './intro-visibility'
 import { useChatLanding, useClassicIntro, useComposerLanding } from './landing'
 import { ResumeExhaustedOverlay } from './resume-exhausted-overlay'
-import { isRouteSessionMismatch } from './route-session-state'
+import {
+  isRouteSessionMismatch,
+  isTransientRouteMismatch,
+  ROUTE_MISMATCH_PATCH_MARKER,
+  type SettledRoute
+} from './route-session-state'
 import { useRuntimeMessageRepository } from './runtime-repository'
 import { ScrollToBottomButton } from './scroll-to-bottom-button'
 import { useSessionView } from './session-view'
@@ -594,6 +599,27 @@ const ChatViewContent = memo(function ChatViewContent({
       })
     : false
 
+  // The route (and its transcript) that last rendered WITHOUT a loader. A
+  // later loader for that SAME route is a refresh, not a navigation, so it
+  // must not blank the transcript or cover it with the centered loader.
+  const settledRouteRef = useRef<SettledRoute | null>(null)
+  const settledRoute = settledRouteRef.current
+
+  const routeMismatchIsTransient = isTransientRouteMismatch({
+    activeTranscript: {
+      activeRuntimeId: activeSessionId,
+      contextSwitching: Boolean(gatewaySwapTarget),
+      messagesEmpty,
+      transcriptStoredSessionId
+    },
+    routeSessionMismatch,
+    routedSessionId,
+    settledRoute
+  })
+
+  // A real mismatch still hides the old transcript until resume finishes.
+  const effectiveRouteSessionMismatch = routeSessionMismatch && !routeMismatchIsTransient
+
   // The compact new-session pop-out skips the wordmark/tagline intro — it's a
   // scratch window, not the full-height empty state. The Appearance toggle
   // turns it off everywhere else.
@@ -637,11 +663,19 @@ const ChatViewContent = memo(function ChatViewContent({
     knownHistory: routedHasHistory,
     messagesEmpty,
     resumeExhausted,
-    routeSessionMismatch,
+    routeSessionMismatch: effectiveRouteSessionMismatch,
     routedSessionView: isRoutedSessionView
   })
 
   const threadLoading = threadLoadingState(loadingSession, busy, awaitingResponse, lastVisibleIsUser)
+
+  // Record what settled WITHOUT a loader. The next loader for this same route
+  // is a refresh, not a navigation.
+  if (!loadingSession && isRoutedSessionView) {
+    settledRouteRef.current = { routeId: routedSessionId, transcriptStoredSessionId }
+  } else if (!isRoutedSessionView) {
+    settledRouteRef.current = null
+  }
 
   const showChatBar = useShowChatBar({
     loadingSession,
@@ -698,6 +732,7 @@ const ChatViewContent = memo(function ChatViewContent({
       data-composer-surface-id={composerSurfaceId}
       data-composer-target={composerScope.target}
       data-guide-arrived={isPrimary && guideStarted ? '' : undefined}
+      data-local-patch={ROUTE_MISMATCH_PATCH_MARKER}
       data-session-anchor={sessionAnchor}
       data-setup-chat={setupChat ? '' : undefined}
     >
@@ -733,7 +768,7 @@ const ChatViewContent = memo(function ChatViewContent({
         onEdit={onEdit}
         onReload={onReload}
         onThreadMessagesChange={onThreadMessagesChange}
-        suppressMessages={routeSessionMismatch}
+        suppressMessages={effectiveRouteSessionMismatch}
       >
         <div
           className="relative min-h-0 max-w-full flex-1 overflow-hidden bg-(--ui-chat-surface-background) contain-[layout_paint]"
