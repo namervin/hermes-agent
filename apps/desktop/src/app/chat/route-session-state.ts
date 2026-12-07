@@ -33,36 +33,30 @@ export interface SettledRoute {
 }
 
 /**
- * Whether a route mismatch is a transient refresh of the route already on
- * screen rather than a real navigation to another conversation.
+ * Whether the routed conversation's transcript is still settled and live.
  *
- * A loader can flip on for the session the user is ALREADY looking at: a
+ * The loader can flip on for the session the user is ALREADY looking at: a
  * periodic sidebar / live-status refresh briefly drops the routed row from
- * the session list, so the lineage lookup that ties the routed id to the
- * selected one fails for one render (#117375 fixed the composer for exactly
- * this). The strict retention fallback in isRouteSessionMismatch is denied
- * with it, the route reads as a mismatch, and the centered session loader
- * covers the transcript the user is reading.
+ * the session list, or a hydrate swaps the transcript through an empty frame.
+ * Both read as `loadingSession` for one render, and the centered session
+ * loader then covers the conversation that is on screen.
  *
- * It is transient only when NOTHING about the route changed: the route id is
- * the one that last settled, the live transcript is still that route's own
- * transcript, and no context switch is in flight. A navigation rebinds the
- * runtime to another conversation, so the transcript identity check fails and
- * the mismatch stands — the old transcript must still hide until resume
- * finishes.
+ * A transcript is settled when the route last rendered WITHOUT a loader, and
+ * it is still live when the runtime is bound to the SAME transcript it
+ * settled with. A navigation rebinds the runtime to another conversation, so
+ * the identity check fails and the loader stays up: the old transcript must
+ * hide until resume finishes.
  */
-export function isTransientRouteMismatch({
+export function isSettledRouteTranscript({
   activeTranscript,
-  routeSessionMismatch,
   routedSessionId,
   settledRoute
 }: {
   activeTranscript?: ActiveTranscriptState
-  routeSessionMismatch: boolean
   routedSessionId: null | string
   settledRoute: SettledRoute | null
 }): boolean {
-  if (!routeSessionMismatch || !settledRoute) {
+  if (!settledRoute || !routedSessionId) {
     return false
   }
 
@@ -77,18 +71,43 @@ export function isTransientRouteMismatch({
   }
 
   // The route itself must not have moved.
-  if (!routedSessionId || settledRoute.routeId !== routedSessionId) {
+  if (settledRoute.routeId !== routedSessionId) {
     return false
   }
 
   // The live transcript must still be the transcript this route settled with.
-  // A navigation rebinds the runtime to another conversation, so this fails
-  // and the mismatch stands.
   if (!settledRoute.transcriptStoredSessionId) {
     return false
   }
 
   return activeTranscript.transcriptStoredSessionId === settledRoute.transcriptStoredSessionId
+}
+
+/**
+ * Whether the route currently reads as mismatched but the conversation on
+ * screen is the routed one anyway, so the mismatch is transient.
+ *
+ * Same identity test as isSettledRouteTranscript: the route has not moved and
+ * the live transcript is still the one this route settled with. A real
+ * navigation rebinds the runtime, fails the identity test, and keeps the
+ * transcript hidden until resume finishes.
+ */
+export function isTransientRouteMismatch({
+  activeTranscript,
+  routeSessionMismatch,
+  routedSessionId,
+  settledRoute
+}: {
+  activeTranscript?: ActiveTranscriptState
+  routeSessionMismatch: boolean
+  routedSessionId: null | string
+  settledRoute: SettledRoute | null
+}): boolean {
+  if (!routeSessionMismatch) {
+    return false
+  }
+
+  return isSettledRouteTranscript({ activeTranscript, routedSessionId, settledRoute })
 }
 
 export function isRouteSessionMismatch(

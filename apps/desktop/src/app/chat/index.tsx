@@ -74,6 +74,7 @@ import { useChatLanding, useClassicIntro, useComposerLanding } from './landing'
 import { ResumeExhaustedOverlay } from './resume-exhausted-overlay'
 import {
   isRouteSessionMismatch,
+  isSettledRouteTranscript,
   isTransientRouteMismatch,
   ROUTE_MISMATCH_PATCH_MARKER,
   type SettledRoute
@@ -605,6 +606,17 @@ const ChatViewContent = memo(function ChatViewContent({
   const settledRouteRef = useRef<SettledRoute | null>(null)
   const settledRoute = settledRouteRef.current
 
+  const routeTranscriptIsSettled = isSettledRouteTranscript({
+    activeTranscript: {
+      activeRuntimeId: activeSessionId,
+      contextSwitching: Boolean(gatewaySwapTarget),
+      messagesEmpty,
+      transcriptStoredSessionId
+    },
+    routedSessionId,
+    settledRoute
+  })
+
   const routeMismatchIsTransient = isTransientRouteMismatch({
     activeTranscript: {
       activeRuntimeId: activeSessionId,
@@ -667,18 +679,24 @@ const ChatViewContent = memo(function ChatViewContent({
     routedSessionView: isRoutedSessionView
   })
 
-  const threadLoading = threadLoadingState(loadingSession, busy, awaitingResponse, lastVisibleIsUser)
+  // The centered loader covers the whole thread, so it must not arm for a
+  // route whose transcript is settled and still live. That is the transient
+  // refresh case; a real navigation fails the identity check above and keeps
+  // the loader up.
+  const sessionLoaderArmed = loadingSession && !routeTranscriptIsSettled
+
+  const threadLoading = threadLoadingState(sessionLoaderArmed, busy, awaitingResponse, lastVisibleIsUser)
 
   // Record what settled WITHOUT a loader. The next loader for this same route
   // is a refresh, not a navigation.
-  if (!loadingSession && isRoutedSessionView) {
+  if (!sessionLoaderArmed && isRoutedSessionView) {
     settledRouteRef.current = { routeId: routedSessionId, transcriptStoredSessionId }
   } else if (!isRoutedSessionView) {
     settledRouteRef.current = null
   }
 
   const showChatBar = useShowChatBar({
-    loadingSession,
+    loadingSession: sessionLoaderArmed,
     resumeExhausted,
     routedSessionId,
     routedSessionView: isRoutedSessionView

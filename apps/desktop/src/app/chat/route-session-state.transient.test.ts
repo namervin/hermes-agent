@@ -1,13 +1,66 @@
 import { describe, expect, it } from 'vitest'
 
-import { isTransientRouteMismatch } from './route-session-state'
+import { isSettledRouteTranscript, isTransientRouteMismatch } from './route-session-state'
 
-describe('isTransientRouteMismatch', () => {
+describe('isSettledRouteTranscript', () => {
   const sessions = [
     { id: 'session-a', _lineage_root_id: null },
     { id: 'session-b', _lineage_root_id: null }
   ]
 
+  const activeTranscript = {
+    activeRuntimeId: 'runtime-a',
+    contextSwitching: false,
+    messagesEmpty: false,
+    transcriptStoredSessionId: 'session-a'
+  }
+
+  const settledRoute = { routeId: 'session-a', transcriptStoredSessionId: 'session-a' }
+
+  it('is settled when the route has not moved and the live transcript is the settled one', () => {
+    expect(isSettledRouteTranscript({ activeTranscript, routedSessionId: 'session-a', settledRoute })).toBe(true)
+  })
+
+  it('is not settled for a different route', () => {
+    expect(isSettledRouteTranscript({ activeTranscript, routedSessionId: 'session-b', settledRoute })).toBe(false)
+  })
+
+  it('is not settled when the live transcript belongs to another conversation', () => {
+    expect(
+      isSettledRouteTranscript({
+        activeTranscript: { ...activeTranscript, transcriptStoredSessionId: 'session-b' },
+        routedSessionId: 'session-a',
+        settledRoute
+      })
+    ).toBe(false)
+  })
+
+  it('is not settled during a context switch', () => {
+    expect(
+      isSettledRouteTranscript({
+        activeTranscript: { ...activeTranscript, contextSwitching: true },
+        routedSessionId: 'session-a',
+        settledRoute
+      })
+    ).toBe(false)
+  })
+
+  it('is not settled with no live runtime', () => {
+    expect(
+      isSettledRouteTranscript({
+        activeTranscript: { ...activeTranscript, activeRuntimeId: null },
+        routedSessionId: 'session-a',
+        settledRoute
+      })
+    ).toBe(false)
+  })
+
+  it('is not settled when the route never settled', () => {
+    expect(isSettledRouteTranscript({ activeTranscript, routedSessionId: 'session-a', settledRoute: null })).toBe(false)
+  })
+})
+
+describe('isTransientRouteMismatch', () => {
   const activeTranscript = {
     activeRuntimeId: 'runtime-a',
     contextSwitching: false,
@@ -28,6 +81,17 @@ describe('isTransientRouteMismatch', () => {
     ).toBe(true)
   })
 
+  it('keeps a mismatch when there is none', () => {
+    expect(
+      isTransientRouteMismatch({
+        activeTranscript,
+        routeSessionMismatch: false,
+        routedSessionId: 'session-a',
+        settledRoute
+      })
+    ).toBe(false)
+  })
+
   it('keeps a mismatch on a different route', () => {
     expect(
       isTransientRouteMismatch({
@@ -44,50 +108,6 @@ describe('isTransientRouteMismatch', () => {
       isTransientRouteMismatch({
         activeTranscript: { ...activeTranscript, transcriptStoredSessionId: 'session-b' },
         routeSessionMismatch: true,
-        routedSessionId: 'session-a',
-        settledRoute
-      })
-    ).toBe(false)
-  })
-
-  it('keeps a mismatch during a context switch', () => {
-    expect(
-      isTransientRouteMismatch({
-        activeTranscript: { ...activeTranscript, contextSwitching: true },
-        routeSessionMismatch: true,
-        routedSessionId: 'session-a',
-        settledRoute
-      })
-    ).toBe(false)
-  })
-
-  it('keeps a mismatch with no live runtime', () => {
-    expect(
-      isTransientRouteMismatch({
-        activeTranscript: { ...activeTranscript, activeRuntimeId: null },
-        routeSessionMismatch: true,
-        routedSessionId: 'session-a',
-        settledRoute
-      })
-    ).toBe(false)
-  })
-
-  it('keeps a mismatch when the route never settled', () => {
-    expect(
-      isTransientRouteMismatch({
-        activeTranscript,
-        routeSessionMismatch: true,
-        routedSessionId: 'session-a',
-        settledRoute: null
-      })
-    ).toBe(false)
-  })
-
-  it('is not transient when there is no mismatch at all', () => {
-    expect(
-      isTransientRouteMismatch({
-        activeTranscript,
-        routeSessionMismatch: false,
         routedSessionId: 'session-a',
         settledRoute
       })
