@@ -89,6 +89,7 @@ import { useStatusDrawer } from './hooks/use-status-drawer'
 import { useSessionStatusPresence } from './hooks/use-status-presence'
 import { shouldConvertPasteToAttachment } from './large-paste'
 import { ActionBadges } from './micro-actions'
+import { $pasteAttachmentThreshold } from './paste-threshold'
 import { chipTypedPathOnSpace, pathifyRefs } from './path-refs'
 import { enterLocked, pausedReplyControls } from './paused-reply'
 import { ClassicComposerBody } from './portal/classic-composer-body'
@@ -880,7 +881,7 @@ export function ChatBar({
     // attachment can't be created (missing bridge, write failure) so the
     // paste is never lost; a paste rejected as too large is dropped after the
     // error toast rather than flooding the editor.
-    if (onAttachPastedText && shouldConvertPasteToAttachment(pastedText)) {
+    if (onAttachPastedText && shouldConvertPasteToAttachment(pastedText, $pasteAttachmentThreshold.get())) {
       const editor = event.currentTarget
 
       void Promise.resolve(onAttachPastedText(pastedText)).then(attached => {
