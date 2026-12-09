@@ -55,11 +55,15 @@ def _text_block_with_citations(text: Any, cits: Any) -> dict[str, Any]:
 
 
 def _parse_tool_args(raw: Any) -> Any:
-    """JSON-decode a tool_call ``arguments`` string; non-strings pass through, bad JSON -> {}."""
+    """JSON-decode a tool_call ``arguments`` string; bad JSON -> {}.
+
+    The Messages API requires a tool_use ``input`` that is a JSON object, so anything that does not
+    decode to a dict (a list, ``null``, a number, a missing value) becomes {} instead of reaching the wire."""
     try:
-        return json.loads(raw) if isinstance(raw, str) else raw
+        value = json.loads(raw) if isinstance(raw, str) else raw
     except (json.JSONDecodeError, ValueError):
         return {}
+    return value if isinstance(value, dict) else {}
 
 
 def _strip_thinking(blocks: list[Any]) -> list[Any]:
