@@ -363,7 +363,17 @@ function DropdownMenuContent({
               onPointerDownOutside?.(event)
             }}
             sideOffset={sideOffset}
+            // The modal parent menu disables pointer events on dismissable layers
+            // registered before it, and the browser host's portal wrapper restores
+            // pointer events only while no modal layer has locked the body. A menu
+            // portalled into that host can therefore open and show every row while
+            // none of them can be tapped: the "+" (Add context) menu on the phone
+            // opened and every row was dead. The submenu already forces pointer
+            // events back on for the same reason; the top-level content must too.
             {...props}
+            // After the spread, so a caller cannot undo the restore: a caller style
+            // without pointerEvents would otherwise land after it.
+            style={{ ...props.style, ...(container ? { pointerEvents: 'auto' } : null) }}
           />
         </HoverSubmenusContext.Provider>
       </MenuPortalContainerContext.Provider>
