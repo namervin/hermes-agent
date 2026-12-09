@@ -84,6 +84,63 @@ function useSearchSafeHover(
   }
 }
 
+// Radix selects a row on `click`, and its pointerup fallback only covers a press that began
+// OUTSIDE the row (`isPointerDownRef` false). iOS WebKit can deliver a tap's pointerdown and
+// pointerup on the row and never synthesize the click (pointerdown:click = 1:0, #150369), so a row
+// whose pointerdown we saw was neither selected nor retried: the menu opened and nothing in it
+// could be picked. A touch press that lifts on its row therefore arms a late `click()` through
+// Radix's own select path; any real click (or a cancel, the browser taking the touch for a scroll)
+// disarms it, so a click that does arrive selects exactly once. The delay outlasts a normal click
+// (which lands within a frame of the lift) and stays inside WebKit's window for passing a user
+// gesture on to a timer, which a file picker row needs.
+const TOUCH_SELECT_FALLBACK_MS = 450
+
+type RowSelectHandlers = Pick<
+  React.HTMLAttributes<HTMLDivElement>,
+  'onClick' | 'onPointerCancel' | 'onPointerDown' | 'onPointerUp'
+>
+
+function useTouchSelectFallback({ onClick, onPointerCancel, onPointerDown, onPointerUp }: RowSelectHandlers) {
+  const pressed = React.useRef(false)
+  const timer = React.useRef(0)
+
+  const disarm = React.useCallback(() => {
+    pressed.current = false
+    window.clearTimeout(timer.current)
+  }, [])
+
+  // A row unmounting mid-wait (menu closed, list refreshed) must not click a torn-down node.
+  React.useEffect(() => disarm, [disarm])
+
+  return {
+    onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      disarm()
+      onClick?.(event)
+    },
+    onPointerCancel: (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerCancel?.(event)
+      disarm()
+    },
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerDown?.(event)
+      disarm()
+      pressed.current = event.pointerType !== 'mouse'
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerUp?.(event)
+
+      if (!pressed.current) {
+        return
+      }
+
+      pressed.current = false
+      const row = event.currentTarget
+
+      timer.current = window.setTimeout(() => row.click(), TOUCH_SELECT_FALLBACK_MS)
+    }
+  }
+}
+
 // Cancelling the pointermove also skips Radix's submenu hover-open, and Radix
 // closes an open submenu only when focus moves to another row, which no longer
 // happens. The menu re-creates both with Radix's delay as the travel grace:
@@ -328,6 +385,7 @@ function DropdownMenuItem({
   variant?: 'default' | 'destructive'
 }) {
   const hoverProps = useRowSearchHover(props)
+  const touchSelectProps = useTouchSelectFallback(props)
 
   return (
     <DropdownMenuPrimitive.Item
@@ -343,6 +401,7 @@ function DropdownMenuItem({
       data-variant={variant}
       {...props}
       {...hoverProps}
+      {...touchSelectProps}
     />
   )
 }
