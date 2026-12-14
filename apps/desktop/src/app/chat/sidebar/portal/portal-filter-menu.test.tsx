@@ -14,6 +14,7 @@ import {
 } from '@/store/layout'
 import { $sessions } from '@/store/session'
 import type { SessionDotState } from '@/store/session-dot-state'
+import { resetSidebarMessagingStateForTests } from '@/store/sidebar-messaging'
 import { stubMenuDomApis } from '@/test/jsdom'
 import { makeSessionInfo } from '@/test/session-info'
 
@@ -30,11 +31,13 @@ import {
 beforeEach(() => {
   stubMenuDomApis()
   $sessions.set([])
+  resetSidebarMessagingStateForTests()
   resetPortalSidebarFilters()
 })
 
 afterEach(() => {
   cleanup()
+  resetSidebarMessagingStateForTests()
   resetPortalSidebarFilters()
 })
 
@@ -110,10 +113,10 @@ describe('portal profile filter helpers', () => {
   })
 
   it('counts a profile selection as a filter and as a customized view', () => {
-    expect(hasPortalSessionFilter([], false, [])).toBe(false)
-    expect(hasPortalSessionFilter([], false, ['alpha'])).toBe(true)
-    expect(isPortalFilterViewCustomized([], false, 'updated', [])).toBe(false)
-    expect(isPortalFilterViewCustomized([], false, 'updated', ['alpha'])).toBe(true)
+    expect(hasPortalSessionFilter([], false, false, [])).toBe(false)
+    expect(hasPortalSessionFilter([], false, false, ['alpha'])).toBe(true)
+    expect(isPortalFilterViewCustomized([], false, 'updated', false, [])).toBe(false)
+    expect(isPortalFilterViewCustomized([], false, 'updated', false, ['alpha'])).toBe(true)
   })
 
   it('collects profile names from agents, gateway profiles and loaded rows', () => {

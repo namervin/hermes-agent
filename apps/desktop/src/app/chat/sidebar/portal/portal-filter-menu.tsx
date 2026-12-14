@@ -21,6 +21,7 @@ import {
 import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
+import { type DesktopActionVia } from '@/store/desktop-metrics'
 import {
   $sidebarOrdering,
   $sidebarProfileFilter,
@@ -34,6 +35,11 @@ import {
 } from '@/store/layout'
 import type { SessionStatusBucket } from '@/store/session-dot-state'
 import { $sessionsHaveCost } from '@/store/sidebar-archive'
+import {
+  $sidebarEffectiveHideMessaging,
+  $sidebarMessagingEligible,
+  applySidebarHideMessagingChange
+} from '@/store/sidebar-messaging'
 
 import { usePortalProfileOptions } from './portal-profile-options'
 import { effectivePortalOrdering, isPortalFilterViewCustomized } from './portal-session-filter'
@@ -56,14 +62,26 @@ function OptionGlyph({ option }: { option: FilterOption }) {
 }
 
 /** Reset only the filter & sort options surfaced in the redesigned sidebar (preserving Classic manual drag order). */
-export function resetPortalSidebarFilters(): void {
+export function resetPortalSidebarFilters(via?: DesktopActionVia): void {
   $sidebarStatusFilter.set([])
   $sidebarProfileFilter.set([])
   setSidebarShowArchived(false)
+  applySidebarHideMessagingChange(false, via)
 
   if (effectivePortalOrdering($sidebarOrdering.get()) !== 'updated') {
     setSidebarOrdering('updated')
   }
+}
+
+/** Whether the sidebar's filter & sort view differs from its default, i.e. the list is narrowed or reordered. */
+export function usePortalFilterCustomized(): boolean {
+  const ordering = effectivePortalOrdering(useStore($sidebarOrdering))
+  const statusFilter = useStore($sidebarStatusFilter)
+  const showArchived = useStore($sidebarShowArchived)
+  const hideMessaging = useStore($sidebarEffectiveHideMessaging)
+  const profileFilter = useStore($sidebarProfileFilter)
+
+  return isPortalFilterViewCustomized(statusFilter, showArchived, ordering, hideMessaging, profileFilter)
 }
 
 /** Redesign sidebar filter & sort menu (HADESK-247): reuses the shared sidebar sort/status/archived
@@ -74,10 +92,12 @@ export function PortalFilterMenu() {
   const ordering = effectivePortalOrdering(useStore($sidebarOrdering))
   const statusFilter = useStore($sidebarStatusFilter)
   const showArchived = useStore($sidebarShowArchived)
+  const messagingEligible = useStore($sidebarMessagingEligible)
+  const hideMessaging = useStore($sidebarEffectiveHideMessaging)
   const hasCost = useStore($sessionsHaveCost)
   const profileFilter = useStore($sidebarProfileFilter)
   const profileOptions = usePortalProfileOptions()
-  const customized = isPortalFilterViewCustomized(statusFilter, showArchived, ordering, profileFilter)
+  const customized = usePortalFilterCustomized()
   // A single agent has nothing to narrow; keep the submenu for a selection already persisted
   // so it can always be undone.
   const showProfiles = profileOptions.length > 1 || profileFilter.length > 0
@@ -190,10 +210,28 @@ export function PortalFilterMenu() {
           </>
         ) : null}
 
+        {messagingEligible ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{f.source}</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                checked={hideMessaging}
+                onSelect={event => {
+                  keepOpen(event)
+                  applySidebarHideMessagingChange(!hideMessaging, 'menu')
+                }}
+              >
+                {f.hideMessagingChats}
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+
         {customized ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={resetPortalSidebarFilters}>{f.resetToDefaults}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => resetPortalSidebarFilters('menu')}>{f.resetToDefaults}</DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>
@@ -209,8 +247,10 @@ export function PortalActiveFilterBar() {
   const showArchived = useStore($sidebarShowArchived)
   const profileFilter = useStore($sidebarProfileFilter)
   const profileOptions = usePortalProfileOptions()
+  const messagingEligible = useStore($sidebarMessagingEligible)
+  const hideMessaging = useStore($sidebarEffectiveHideMessaging)
 
-  if (!isPortalFilterViewCustomized(statusFilter, showArchived, ordering, profileFilter)) {
+  if (!isPortalFilterViewCustomized(statusFilter, showArchived, ordering, hideMessaging, profileFilter)) {
     return null
   }
 
@@ -237,6 +277,10 @@ export function PortalActiveFilterBar() {
     parts.push(f.archived)
   }
 
+  if (hideMessaging) {
+    parts.push(f.messagingChatsHidden)
+  }
+
   for (const status of statusFilter) {
     parts.push(statusLabels[status])
   }
@@ -254,7 +298,7 @@ export function PortalActiveFilterBar() {
       <span className="portal-sidebar-filter-summary">{parts.join(' · ')}</span>
       <Button
         className="portal-sidebar-filter-reset"
-        onClick={resetPortalSidebarFilters}
+        onClick={() => resetPortalSidebarFilters('click')}
         size="xs"
         type="button"
         variant="ghost"
