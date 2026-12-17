@@ -84,6 +84,29 @@ def hosted_member_session(store, identity, *, persistence=None):
     return pick.generation, pick.session_id
 
 
+def _api_session_workspace(profile_home):
+    """The profile's configured ``terminal.cwd`` when it names a real host directory, else None.
+
+    An API session's turn runs in this directory (the profile's terminal scope), so the row
+    records it as its workspace: without it every API/mobile chat lists under the synthetic
+    ``Home`` bucket. Placeholders, a missing config and a missing dir yield None (leave the
+    column unset, never stamp the home dir).
+    """
+    import os
+    from pathlib import Path
+
+    try:
+        from hermes_cli.config import read_user_config_raw
+        terminal = read_user_config_raw(Path(profile_home) / "config.yaml").get("terminal")
+        raw = str((terminal if isinstance(terminal, dict) else {}).get("cwd") or "").strip()
+        if not raw or raw in {".", "auto", "cwd"}:
+            return None
+        resolved = os.path.abspath(os.path.expanduser(raw))
+        return resolved if os.path.isdir(resolved) else None
+    except Exception:
+        return None
+
+
 def _served_profile(authority):
     """Name of the profile *authority* serves; None for the launch profile (and for bare runners
     without a registry), which is what ``SessionSource.profile`` means on the wire."""
@@ -223,7 +246,20 @@ def bind_api_steps(authority, session_id, *, hosted_dispatch=None, declared_key=
         # admission gate is decided in this thread right before the write.
         persistence.bindings.bind_api(epoch=authority.epoch, binding=binding, gate=authority.gate_refusal(),
                                       walked_from=walked_from)
+
+    def write_workspace():
+        # The row starts with no cwd, so the session picker files every API/mobile chat under the
+        # synthetic Home bucket. Stamp the profile's configured terminal.cwd (the directory the turn
+        # actually runs in); a row that already names a workspace, or a profile with none, is left alone.
+        cwd = _api_session_workspace(persistence.scope.profile_dir)
+        if not cwd:
+            return
+        row = persistence.sessions.get(session_id)
+        if row is not None and not row.cwd:
+            persistence.sessions.update_cwd(session_id, cwd)
+
     yield write
+    yield write_workspace
     return restore_api_session(authority, session_id)
 
 

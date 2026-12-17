@@ -47,6 +47,42 @@ def test_private_api_binding_adopts_matching_legacy_declared_key(owner):
         bind_api_session(owner, 'other-api-session', declared_key=declared_key)
 
 
+def test_api_binding_stamps_the_profiles_configured_workspace(owner, tmp_path):
+    """An API session row carries the profile's ``terminal.cwd`` so phone chats are not listed as Home."""
+    from gateway.session_api import bind_api_session
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "config.yaml").write_text(
+        "terminal:\n  cwd: " + str(work).replace("\\", "/") + "\n", encoding="utf-8")
+    bind_api_session(owner, "api-cwd")
+    assert session_row(owner.persistence, "api-cwd")["cwd"] == str(work)
+
+
+def test_api_binding_leaves_cwd_unset_without_a_configured_workspace(owner):
+    """A profile with no explicit ``terminal.cwd`` (or a placeholder) stamps nothing: never the home dir."""
+    from gateway.session_api import bind_api_session
+    bind_api_session(owner, "api-no-cwd")
+    assert session_row(owner.persistence, "api-no-cwd")["cwd"] is None
+    (owner.persistence.scope.profile_dir / "config.yaml").write_text(
+        "terminal:\n  cwd: .\n", encoding="utf-8")
+    bind_api_session(owner, "api-placeholder")
+    assert session_row(owner.persistence, "api-placeholder")["cwd"] is None
+
+
+def test_api_binding_keeps_an_existing_cwd(owner, tmp_path):
+    """A row that already has a workspace keeps it."""
+    from gateway.session_api import bind_api_session
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "config.yaml").write_text(
+        "terminal:\n  cwd: " + str(work).replace("\\", "/") + "\n", encoding="utf-8")
+    other = tmp_path / "chosen"
+    other.mkdir()
+    seed_session(owner.persistence, "api-kept", "api_server", cwd=str(other))
+    bind_api_session(owner, "api-kept")
+    assert session_row(owner.persistence, "api-kept")["cwd"] == str(other)
+
+
 @pytest.mark.asyncio
 async def test_private_api_binding_is_not_public_submission_authority(owner):
     from gateway.session_api import bind_api_session
